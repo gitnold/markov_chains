@@ -1,3 +1,4 @@
+import pathlib
 import random, json
 from pathlib import Path
 from collections import defaultdict
@@ -36,7 +37,6 @@ if __name__ == "__main__":
     print(dict(counts))
 
     rust_data_file = Path("../data/weather_sequence.txt")
-    if not rust_data_file.exists():
-        with open("./weather_sequence.json") as f:
-            seq = json.load(f)
-
+    data_str = "".join(seq)
+    with open(rust_data_file, "w", encoding="utf-8") as file:
+        file.write(data_str)
