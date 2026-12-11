@@ -8,6 +8,7 @@ use std::{
 const MAX_DISPLAY_ROWS: usize = 8;
 const MAX_DISPLAY_COLS: usize = 8;
 
+#[derive(Debug, Clone)]
 struct Matrix {
     rows: usize,
     cols: usize,
@@ -20,6 +21,16 @@ enum MatrixError {
     InvalidData(String),
     #[default]
     None,
+}
+
+impl fmt::Display for MatrixError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MatrixError::DimensionMismatch(e) => write!(f, "{e}"),
+            MatrixError::InvalidData(e) => write!(f, "{e}"),
+            MatrixError::None => write!(f, "No errors found!")
+        }
+    }
 }
 
 impl Matrix {
@@ -123,7 +134,7 @@ impl fmt::Display for Matrix {
     }
 }
 
-impl Mul for Matrix {
+impl Mul for &Matrix {
     type Output = Result<Matrix, MatrixError>;
 
     // mental model, each row of lhs is multiplied by every column in rhs
@@ -184,6 +195,22 @@ impl States {
             sequences: [[0; 3]; 3],
             total: 0,
         }
+    }
+
+    // TODO: find a way of making the states generic i.e supports n states no 3 as hardcoded.
+    fn base_probabilities(&self) -> Matrix {
+        let mut base_probabilities = Matrix::new();
+        base_probabilities.rows = 1;
+        base_probabilities.cols = 3;
+        
+        let mut sum = self.counts.iter().sum::<usize>();
+        for count in self.counts {
+            base_probabilities.data.push(count as f64 / sum as f64);
+        }
+
+        assert!(base_probabilities.data.iter().sum::<f64>() == 1.0, "Base probabilities dont add up to 1");
+
+        base_probabilities
     }
 
     fn parse_states(&mut self, source: String) {
@@ -278,9 +305,52 @@ fn main() {
         "/../data/weather_sequence.txt"
     ))
     .expect("File not found!!");
+
     let mut states = States::new();
     states.parse_states(states_source);
+    let state_probs_matrix = states.calculate_probabilities();
+
     println!("{}", states);
+
+    println!("Printing flattenned states...\n");
     println!("{}", states.flatten());
-    println!("{}", states.calculate_probabilities());
+    println!("Printing state probabilities matrix....\n");
+    println!("{}", state_probs_matrix);
+    
+    // TODO: do progressive matrix mulitplication to find base probabilities.
+    // 
+    // initialize a random state. [1,0,0]
+    let start_state = match Matrix::from_data(1, 3, vec![1.0, 0.0, 0.0]) {
+        Ok(matrix) => matrix,
+        Err(e) => {
+            std::process::exit(1);
+        }
+    };
+    let max_iterations = 10000;
+    let mut dist = start_state;
+    let tol = 1e-12;
+    let mut converged_at: Option<i32> = None;
+    
+    for i in 0..=max_iterations {
+        let next = match (&dist * &state_probs_matrix) {
+            Ok(matrix) => matrix,
+            Err(e) => {
+                println!("Matrix mulitplication failed with {e}!!");
+                std::process::exit(1);
+            }
+        };
+
+        let done = dist.data.iter().zip(&next.data).all(|(a, b)| (a -b).abs() <= tol);
+        dist = next;
+
+        if done {
+            converged_at = Some(i);
+            break;
+        }
+    }
+
+    match converged_at {
+        Some(i) => println!("Converged at {i} iterations: \n {dist}"),
+        None => println!("NO convergence after {max_iterations} iterations!! last: \n{dist}")
+    }
 }
